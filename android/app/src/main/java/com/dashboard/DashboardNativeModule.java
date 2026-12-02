@@ -57,10 +57,22 @@ public class DashboardNativeModule extends ReactContextBaseJavaModule {
     private static View overlayView;
     private static WindowManager.LayoutParams overlayParams;
     private static int lastX = -1, lastY = -1;
+    private static boolean bubbleTucked;
+    private static boolean bubbleTuckedLeft;
+    private static boolean bubbleTuckedAtTop;
+    private static int bubbleTuckedVertical;
+    private static int bubbleTuckedTopX = -1;
     private int startX, startY;
     private float startRawX, startRawY;
     private boolean dragging;
     private static final String BUBBLE_TAG = "DASHBOARD_BUBBLE";
+    private static final int TUCK_WIDTH_DP = 22;
+    private static final int TUCK_HEIGHT_DP = 54;
+    private static final int TUCK_THRESHOLD_DP = 8;
+    private static final int TUCK_CORNER_THRESHOLD_DP = 32;
+    private static final int TUCK_VERTICAL_MIDDLE = 0;
+    private static final int TUCK_VERTICAL_TOP = 1;
+    private static final int TUCK_VERTICAL_BOTTOM = 2;
 
     public DashboardNativeModule(ReactApplicationContext ctx) {
         super(ctx);
@@ -850,16 +862,18 @@ public class DashboardNativeModule extends ReactContextBaseJavaModule {
                 ImageView panel = new ImageView(ctx);
                 panel.setTag(BUBBLE_TAG);
                 panel.setImageBitmap(makeHouseIcon(glyphSize));
-                panel.setScaleType(ImageView.ScaleType.CENTER);
-                panel.setPadding(dp(8), dp(8), dp(8), dp(8));
-                panel.setBackground(roundedBg(Color.WHITE, Color.BLACK, dp(16), dp(2)));
+                if (bubbleTucked) {
+                    styleTuckedBubble(panel);
+                } else {
+                    styleExpandedBubble(panel);
+                }
 
                 int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                         ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                         : WindowManager.LayoutParams.TYPE_PHONE;
                 overlayParams = new WindowManager.LayoutParams(
-                        WindowManager.LayoutParams.WRAP_CONTENT,
-                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        bubbleTucked ? dp(bubbleTuckedAtTop ? TUCK_HEIGHT_DP : TUCK_WIDTH_DP) : WindowManager.LayoutParams.WRAP_CONTENT,
+                        bubbleTucked ? dp(bubbleTuckedAtTop ? TUCK_WIDTH_DP : TUCK_HEIGHT_DP) : WindowManager.LayoutParams.WRAP_CONTENT,
                         type,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                                 | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -874,12 +888,17 @@ public class DashboardNativeModule extends ReactContextBaseJavaModule {
                 // x needs the laid-out width, so it's set in a post() below.
                 final boolean firstPlacement = lastX < 0;
                 overlayParams.gravity = Gravity.TOP | Gravity.START;
-                overlayParams.x = lastX >= 0 ? lastX : dp(40); // provisional; fixed on first layout
-                overlayParams.y = lastY >= 0 ? lastY : dp(40);
+                overlayParams.x = bubbleTucked
+                        ? bubbleTuckedAtTop
+                                ? clamp(bubbleTuckedTopX >= 0 ? bubbleTuckedTopX : lastX, 0, Math.max(0, screenW() - dp(TUCK_HEIGHT_DP)))
+                                : (bubbleTuckedLeft ? 0 : Math.max(0, screenW() - dp(TUCK_WIDTH_DP)))
+                        : (lastX >= 0 ? lastX : dp(40)); // provisional; fixed on first layout
+                overlayParams.y = bubbleTucked && (bubbleTuckedAtTop || bubbleTuckedVertical == TUCK_VERTICAL_TOP)
+                        ? 0
+                        : bubbleTucked && bubbleTuckedVertical == TUCK_VERTICAL_BOTTOM
+                                ? Math.max(0, screenH() - dp(TUCK_HEIGHT_DP))
+                                : (lastY >= 0 ? lastY : dp(40));
 
-                // No long-press: a tap opens the dashboard, a drag moves the bubble.
-                // (Long-press-to-delete fired on slow e-ink taps → the bubble vanished.
-                //  The bubble is turned off from Settings → Look instead.)
                 panel.setOnTouchListener((v, ev) -> {
                     switch (ev.getAction()) {
                         case MotionEvent.ACTION_DOWN:
@@ -889,7 +908,17 @@ public class DashboardNativeModule extends ReactContextBaseJavaModule {
                             return true;
                         case MotionEvent.ACTION_MOVE: {
                             float dx = ev.getRawX() - startRawX, dy = ev.getRawY() - startRawY;
-                            if (!dragging && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) dragging = true;
+                            if (!dragging && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+                                dragging = true;
+                                if (bubbleTucked) {
+                                    setBubbleTucked(panel, false, bubbleTuckedLeft, bubbleTuckedVertical, bubbleTuckedAtTop);
+                                    startX = overlayParams.x;
+                                    startY = overlayParams.y;
+                                    startRawX = ev.getRawX();
+                                    startRawY = ev.getRawY();
+                                    return true;
+                                }
+                            }
                             if (dragging) {
                                 int vw = v.getWidth(), vh = v.getHeight();
                                 int maxX = Math.max(0, screenW() - vw);
@@ -902,7 +931,31 @@ public class DashboardNativeModule extends ReactContextBaseJavaModule {
                             return true;
                         }
                         case MotionEvent.ACTION_UP:
-                            if (!dragging) emit("onBubbleTap", Arguments.createMap());
+                            if (!dragging) {
+                                emit("onBubbleTap", Arguments.createMap());
+                            } else if (!bubbleTucked) {
+                                int maxX = Math.max(0, screenW() - v.getWidth());
+                                int sideThreshold = dp(TUCK_THRESHOLD_DP);
+                                int maxY = Math.max(0, screenH() - v.getHeight());
+                                int cornerThreshold = dp(TUCK_CORNER_THRESHOLD_DP);
+                                boolean nearTop = overlayParams.y <= sideThreshold;
+                                boolean nearBottom = overlayParams.y >= maxY - sideThreshold;
+                                boolean nearLeft = overlayParams.x <= sideThreshold;
+                                boolean nearRight = overlayParams.x >= maxX - sideThreshold;
+                                boolean atLeftCorner = overlayParams.x <= cornerThreshold;
+                                boolean atRightCorner = overlayParams.x >= maxX - cornerThreshold;
+                                if (nearLeft || nearRight || ((nearTop || nearBottom) && (atLeftCorner || atRightCorner))) {
+                                    int vertical = overlayParams.y <= cornerThreshold
+                                            ? TUCK_VERTICAL_TOP
+                                            : overlayParams.y >= maxY - cornerThreshold
+                                                    ? TUCK_VERTICAL_BOTTOM
+                                                    : TUCK_VERTICAL_MIDDLE;
+                                    boolean left = nearLeft || (!nearRight && atLeftCorner);
+                                    setBubbleTucked(panel, true, left, vertical, false);
+                                } else if (nearTop) {
+                                    setBubbleTucked(panel, true, false, TUCK_VERTICAL_TOP, true);
+                                }
+                            }
                             return true;
                         default:
                             return false;
@@ -911,7 +964,7 @@ public class DashboardNativeModule extends ReactContextBaseJavaModule {
 
                 overlayView = panel;
                 wm.addView(overlayView, overlayParams);
-                if (firstPlacement) {
+                if (firstPlacement && !bubbleTucked) {
                     // Snap to the top-right once the bubble's width is known.
                     panel.post(() -> {
                         try {
@@ -928,6 +981,88 @@ public class DashboardNativeModule extends ReactContextBaseJavaModule {
                 promise.reject("SHOW_BUBBLE_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage(), e);
             }
         });
+    }
+
+    private void styleTuckedBubble(ImageView panel) {
+        panel.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        panel.setPadding(dp(2), dp(2), dp(2), dp(2));
+        panel.setBackground(roundedBg(Color.WHITE, Color.BLACK, dp(10), dp(1)));
+    }
+
+    private void styleExpandedBubble(ImageView panel) {
+        panel.setScaleType(ImageView.ScaleType.CENTER);
+        panel.setPadding(dp(8), dp(8), dp(8), dp(8));
+        panel.setBackground(roundedBg(Color.WHITE, Color.BLACK, dp(16), dp(2)));
+    }
+
+    private void setBubbleTucked(ImageView panel, boolean tucked, boolean left, int vertical, boolean topEdge) {
+        if (overlayParams == null || wm == null) return;
+        bubbleTucked = tucked;
+        if (tucked) {
+            bubbleTuckedAtTop = topEdge;
+            bubbleTuckedLeft = left;
+            bubbleTuckedVertical = vertical;
+            if (topEdge) {
+                bubbleTuckedTopX = clamp(
+                        overlayParams.x + panel.getWidth() / 2 - dp(TUCK_HEIGHT_DP) / 2,
+                        0,
+                        Math.max(0, screenW() - dp(TUCK_HEIGHT_DP)));
+            }
+        }
+        if (tucked) {
+            styleTuckedBubble(panel);
+            overlayParams.width = dp(bubbleTuckedAtTop ? TUCK_HEIGHT_DP : TUCK_WIDTH_DP);
+            overlayParams.height = dp(bubbleTuckedAtTop ? TUCK_WIDTH_DP : TUCK_HEIGHT_DP);
+            overlayParams.x = bubbleTuckedAtTop
+                    ? bubbleTuckedTopX
+                    : bubbleTuckedLeft ? 0 : Math.max(0, screenW() - overlayParams.width);
+            if (bubbleTuckedAtTop || bubbleTuckedVertical == TUCK_VERTICAL_TOP) {
+                overlayParams.y = 0;
+            } else if (bubbleTuckedVertical == TUCK_VERTICAL_BOTTOM) {
+                overlayParams.y = Math.max(0, screenH() - overlayParams.height);
+            }
+        } else {
+            styleExpandedBubble(panel);
+            overlayParams.width = WindowManager.LayoutParams.WRAP_CONTENT;
+            overlayParams.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            overlayParams.x = bubbleTuckedAtTop
+                    ? clamp(bubbleTuckedTopX + dp(TUCK_HEIGHT_DP) / 2 - dp(64) / 2, 0, Math.max(0, screenW() - dp(64)))
+                    : bubbleTuckedLeft ? dp(12) : Math.max(0, screenW() - dp(64));
+            if (bubbleTuckedAtTop || bubbleTuckedVertical == TUCK_VERTICAL_TOP) {
+                overlayParams.y = dp(12);
+            } else if (bubbleTuckedVertical == TUCK_VERTICAL_BOTTOM) {
+                overlayParams.y = Math.max(0, screenH() - dp(64));
+            }
+        }
+        if (tucked) {
+            overlayParams.y = clamp(overlayParams.y, 0, Math.max(0, screenH() - overlayParams.height));
+        }
+        lastX = overlayParams.x;
+        lastY = overlayParams.y;
+        try {
+            wm.updateViewLayout(panel, overlayParams);
+            if (!tucked) {
+                panel.post(() -> {
+                    if (overlayView != panel || overlayParams == null || bubbleTucked || dragging) return;
+                    if (bubbleTuckedAtTop) {
+                        overlayParams.x = clamp(
+                                bubbleTuckedTopX + dp(TUCK_HEIGHT_DP) / 2 - panel.getWidth() / 2,
+                                0,
+                                Math.max(0, screenW() - panel.getWidth()));
+                    } else if (!bubbleTuckedLeft) {
+                        overlayParams.x = Math.max(0, screenW() - panel.getWidth() - dp(12));
+                    }
+                    if (bubbleTuckedVertical == TUCK_VERTICAL_TOP) {
+                        overlayParams.y = dp(12);
+                    } else if (bubbleTuckedVertical == TUCK_VERTICAL_BOTTOM) {
+                        overlayParams.y = Math.max(0, screenH() - panel.getHeight() - dp(12));
+                    }
+                    lastX = overlayParams.x;
+                    lastY = overlayParams.y;
+                    try { wm.updateViewLayout(panel, overlayParams); } catch (Exception ignored) {}
+                });
+            }
+        } catch (Exception ignored) {}
     }
 
     @ReactMethod

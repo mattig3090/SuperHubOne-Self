@@ -15,6 +15,8 @@ export const CURATED_APPS: AppItem[] = [
   {label: 'Document', component: 'com.supernote.document/com.supernote.document.MainActivity'},
   {label: 'Search', component: 'com.ratta.search/com.ratta.search.MainActivity'},
   {label: 'Files', component: 'com.ratta.supernote.inbox/com.ratta.supernote.inbox.InBoxMainActivity'},
+  // Experimental: SNFolio is a plugin, so this intent may not resolve on-device.
+  {label: 'SNFolio (experimental)', component: 'com.sncalendar/com.sncalendar.MainActivity'},
 ];
 
 /** Hide obviously non-user launcher entries from the "all apps" list. */

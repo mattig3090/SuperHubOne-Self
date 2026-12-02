@@ -4,6 +4,7 @@
  * look shares below them. After set-up the cog opens straight onto step 3; the gallery is one tap away.
  * Large type and big tap targets throughout.
  */
+import {CURATED_APPS} from './apps';
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, NativeModules, ScrollView, Text, TextInput, TouchableOpacity, useWindowDimensions, View} from 'react-native';
 
@@ -221,7 +222,8 @@ function AppPicker({onPick, onClose}: {onPick: (a: {label: string; component: st
           .map(a => ({label: String(a.label ?? ''), component: String(a.component ?? '')}))
           .filter(a => a.component && !NOT_APPS.test(a.component) && !seen.has(a.component) && seen.add(a.component));
         out.sort((a, b) => a.label.localeCompare(b.label));
-        setApps(out);
+        // Not in the launcher list (it is a plugin), so offer it by hand to test the launch.
+        setApps([...CURATED_APPS.filter(c => /SNFolio/.test(c.label)), ...out]);
       } catch {
         setApps([]);
       }
@@ -589,7 +591,7 @@ export function HubSettings(): React.JSX.Element {
   const [sel, setSel] = useState(0);
   const [picker, setPicker] = useState<Picker>(null);
   const [userIcons, setUserIcons] = useState<string[]>([]);
-  const [more, setMore] = useState(false);
+  const [tab, setTab] = useState<'home' | 'display' | 'pages' | 'more'>('home');
   const {width: screenW} = useWindowDimensions();
   const [tag, setTag] = useState('');
   useEffect(() => void deviceTag().then(setTag), []);
@@ -803,8 +805,22 @@ export function HubSettings(): React.JSX.Element {
           </View>
         </View>
 
-        <Text style={{fontSize: 16, fontWeight: '700', letterSpacing: 3, color: GREY, marginTop: 6, marginBottom: 14}}>{info.name.toUpperCase()}</Text>
+        <View style={{flexDirection: 'row', marginBottom: 16}}>
+          {([['home', 'Buttons'], ['display', 'Display'], ['pages', 'Pages'], ['more', 'More']] as const).map(([k, label]) => (
+            <TouchableOpacity
+              key={k}
+              onPress={() => {
+                setTab(k);
+                scroller.current?.scrollTo?.({y: 0, animated: false});
+              }}
+              style={{flex: 1, marginRight: k === 'more' ? 0 : 8, minHeight: 60, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: INK, borderRadius: 10, backgroundColor: tab === k ? INK : '#ffffff'}}>
+              <Text style={{fontSize: T.btn, fontWeight: '700', color: tab === k ? '#ffffff' : INK}}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
 
+        {tab === 'home' && (
+          <>
         <Card title={gamer ? 'Console buttons' : 'Home buttons'} note={gamer ? 'Tap a button to change its name and what it opens. Changes are saved as you go.' : 'Tap a button to change its name, picture, place and what it opens. Changes are saved as you go.'}>
           <View style={{flexDirection: 'row', flexWrap: 'wrap'}}>
             {dock.map((d, k) => (
@@ -841,7 +857,11 @@ export function HubSettings(): React.JSX.Element {
             openPicker={setPicker}
           />
         )}
+          </>
+        )}
 
+        {tab === 'display' && (
+          <>
         <Card title="Clock" note={classic ? undefined : 'Digits in this look’s own typeface.'}>
           <Choice options={[{v: '24', label: '24-hour'}, {v: '12', label: '12-hour'}]} value={home.hour24 ? '24' : '12'} onChange={v => update(c => void (c.home.hour24 = v === '24'))} />
           {info.clockWeight && (
@@ -868,13 +888,13 @@ export function HubSettings(): React.JSX.Element {
           </Card>
         )}
 
-        {/* ---- settings every look shares ---- */}
-        <TouchableOpacity onPress={() => setMore(m => !m)} style={{flexDirection: 'row', alignItems: 'center', marginTop: 8, marginBottom: 14, paddingVertical: 10}}>
-          <Text style={{fontSize: 16, fontWeight: '700', letterSpacing: 3, color: GREY, flex: 1}}>FOR EVERY LOOK</Text>
-          <Text style={{fontSize: T.body, fontWeight: '600', color: INK}}>{more ? 'Hide  ▴' : 'Favourites, Bookshelf, clips and more  ▾'}</Text>
-        </TouchableOpacity>
+        <Card title="Text size on SuperHubOne pages" note="For Favourites, Starred pages, Keywords, Search, Note Clips, To-do and the Bookshelf.">
+          <Choice options={(['M', 'L', 'XL'] as TextScale[]).map(s => ({v: s, label: s === 'M' ? 'Normal' : s === 'L' ? 'Large' : 'Extra large'}))} value={cfg.textScale} onChange={v => update(c => void (c.textScale = v))} />
+        </Card>
+          </>
+        )}
 
-        {more && (
+        {tab === 'pages' && (
           <>
             <Card title="Favourites" note="The notes, documents and folders on the Favourites page, in this order.">
               {favPaths.map((p, k) => (
@@ -951,11 +971,12 @@ export function HubSettings(): React.JSX.Element {
               <Choice options={[{v: 'on', label: 'Yes'}, {v: 'off', label: 'No'}]} value={cfg.clipBacklink === false ? 'off' : 'on'} onChange={v => update(c => void (c.clipBacklink = v === 'on'))} />
             </Card>
 
-            <Card title="Text size on SuperHubOne pages" note="For Favourites, Starred pages, Keywords, Search, Note Clips, To-do and the Bookshelf.">
-              <Choice options={(['M', 'L', 'XL'] as TextScale[]).map(s => ({v: s, label: s === 'M' ? 'Normal' : s === 'L' ? 'Large' : 'Extra large'}))} value={cfg.textScale} onChange={v => update(c => void (c.textScale = v))} />
-            </Card>
+          </>
+        )}
 
-            <Card title="Floating home button" note="The small house that floats over every screen. Tap it to open SuperHubOne; drag it to move it. Turn it off to open SuperHubOne from the note toolbar only.">
+        {tab === 'more' && (
+          <>
+            <Card title="Floating home button" note="Tap the house or tucked tab to open SuperHubOne. Drag the house to move it, or to a side or top edge to tuck it into a slim tab; near a corner it docks there. Drag the tab inward to restore and move the house. Turn it off to use the note toolbar only.">
               <Choice
                 options={[{v: 'icon', label: 'Show'}, {v: 'off', label: 'Hide'}]}
                 value={cfg.bubble.mode}

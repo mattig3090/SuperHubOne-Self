@@ -68,7 +68,7 @@ You need Supernote firmware with plugin support: Chauvet **3.29.43 or later** on
 2. **Step 1** confirms your Supernote (Manta or Nomad). It has already read the screen, so you can go straight on.
 3. **Step 2** is the look gallery: a large preview of every look as it will appear on your Supernote. Tap one.
 4. **Step 3** is that look's own settings: its buttons, clock and recent pages. Settings shared by every look (Favourites, the Bookshelf, Starred pages and keywords, Note Clips, text size, the floating button, saved copies) are under **For every look**.
-5. Tap **Done**. From then on, a small **house** floats over every screen. Tap it to open SuperHubOne from anywhere; drag it to move it.
+5. Tap **Done**. From then on, a small **house** floats over every screen. Tap the house or tucked tab to open SuperHubOne from anywhere; drag the house to move it, or drag it to a side or top edge to tuck it into a slim tab. Near a corner, it docks there. Drag the tab inward to restore and move the house.
 
 If you already use SuperHub, SuperHub-v2 or SuperHub-v3, SuperHubOne starts from those settings the first time: your buttons, favourites and clips come across, and you still choose a look.
 
